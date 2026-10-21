@@ -1058,13 +1058,13 @@ async function buildPolyfillChunk({
           polyfills: polyfillId,
         },
         output: {
+          minify: false, // used by rolldown
           format,
-          ...(isRolldownBundler ? { minify: false } : {}),
           hashCharacters: rollupOutputOptions.hashCharacters,
           entryFileNames: rollupOutputOptions.entryFileNames,
           sourcemapBaseUrl: rollupOutputOptions.sourcemapBaseUrl,
         },
-      },
+      } satisfies BuildOptions['rolldownOptions'],
     },
     // Don't run esbuild for transpilation or minification
     // because we don't want to transpile code.
