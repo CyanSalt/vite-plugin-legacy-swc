@@ -17,6 +17,7 @@ import type {
   Plugin,
   ResolvedConfig,
   Rollup,
+  TerserOptions,
 } from 'vite'
 import { build, normalizePath } from 'vite'
 import {
@@ -29,13 +30,6 @@ import {
   systemJSInlineCode,
 } from './snippets'
 import type { Options } from './types'
-
-// `EmittedPrebuiltChunk` fields `name`, `facadeModuleId`, `isEntry`,
-// `isDynamicEntry` are accepted by Rolldown (Vite 8) and newer Rollup at runtime
-// but absent from Vite 7's rollup.d.ts. We cast the emitFile payload below to
-// avoid a `declare module 'rollup'` augmentation — that augmentation can't
-// type-check on both Vite 7 (rollup types present) and Vite 8 (rolldown types
-// re-exported, no `rollup` module) simultaneously.
 
 // lazy load swc since it's not used during dev
 // eslint-disable-next-line @typescript-eslint/consistent-type-imports
@@ -137,6 +131,28 @@ function toAssetPathFromHtml(
 const legacyEnvVarMarker = `__VITE_IS_LEGACY__`
 const modernEnvVarMarker = `__VITE_IS_MODERN__`
 
+// Legacy Oxc minification requires coordinated support
+// between plugin-legacy and Vite core.
+const legacyOxcMinificationSupportedVersion = '8.1.4'
+
+function parseVersionCore(v: string): number[] {
+  return v
+    .split('-', 1)[0]
+    .split('.')
+    .map((part) => Number.parseInt(part, 10) || 0)
+}
+
+/** Minimal `>=` comparison for `major.minor.patch(-prerelease)?` version strings */
+function isVersionGte(version: string, minVersion: string): boolean {
+  const core = parseVersionCore(version)
+  const minCore = parseVersionCore(minVersion)
+  for (let i = 0; i < 3; i++) {
+    if (core[i] !== minCore[i]) return core[i] > minCore[i]
+  }
+  // a prerelease (e.g. `8.1.2-beta.0`) ranks lower than the corresponding release (`8.1.2`)
+  return !version.includes('-') || minVersion.includes('-')
+}
+
 const $require = createRequire(import.meta.url)
 
 const nonLeadingHashInFileNameRE = /[^/]+\[hash(?::\d+)?\]/
@@ -158,8 +174,45 @@ const modernTargetsEsbuild = [
 const modernTargetsSwc
   = 'edge>=79, firefox>=67, chrome>=64, safari>=12, chromeAndroid>=64, iOS>=12'
 
+// Include versions with prefixed syntax such as IE 10 flexbox.
+const legacyCssFallbackTargets = [
+  'chrome4',
+  'edge12',
+  'firefox3.6',
+  'ie10',
+  'ios8.1',
+  'opera9',
+  'safari3.1',
+]
+
 const outputOptionsForLegacyChunks
   = new WeakSet<Rollup.NormalizedOutputOptions>()
+
+function resolveLegacyOutputMinify(
+  minify: BuildOptions['minify'],
+  supportsOxc: boolean | undefined,
+  target?: BuildOptions['target'],
+): Rollup.OutputOptions['minify'] {
+  const usesOxc = supportsOxc && (minify === 'oxc' || minify === true)
+  if (!usesOxc) return false
+  if (target === undefined || target === false) return true
+  return { compress: { target } }
+}
+
+function resolveLegacyBuildMinify(
+  minify: BuildOptions['minify'],
+  supportsOxc: boolean | undefined,
+): 'oxc' | 'swc' | false {
+  const usesOxc = supportsOxc && (minify === 'oxc' || minify === true)
+  return usesOxc ? 'oxc' : (minify ? 'swc' : false)
+}
+
+function resolveJsMinifyOptions(options?: TerserOptions) {
+  if (!options) return options
+  // SWC does not support `maxWorkers`
+  const { maxWorkers, ...minifyOptions } = options
+  return minifyOptions as JsMinifyOptions
+}
 
 function viteLegacyPlugin(options: Options = {}): Plugin[] {
   let resolvedConfig: ResolvedConfig
@@ -172,6 +225,11 @@ function viteLegacyPlugin(options: Options = {}): Plugin[] {
   // needs an ESM→SystemJS SWC pass there; Vite 7 (Rollup) emits SystemJS directly
   // (format: 'system') and skips that pass.
   let isRolldownBundler = false
+
+  const resolveLegacyTargets = (root: string) =>
+    options.targets
+    || browserslistLoadConfig({ path: root })
+    || 'last 2 versions and not dead, > 0.3%, Firefox ESR'
 
   const genLegacy = options.renderLegacyChunks !== false
   const genModern = options.renderModernChunks !== false
@@ -239,22 +297,7 @@ function viteLegacyPlugin(options: Options = {}): Plugin[] {
       if (env.command === 'build' && !config.build?.ssr) {
         config.build ??= {}
 
-        if (genLegacy && !config.build.cssTarget) {
-          // Hint for esbuild that we are targeting legacy browsers when minifying CSS.
-          // Full CSS compat table available at https://github.com/evanw/esbuild/blob/78e04680228cf989bdd7d471e02bbc2c8d345dc9/internal/compat/css_table.go
-          // But note that only the `HexRGBA` feature affects the minify outcome.
-          // HSL & rebeccapurple values will be minified away regardless the target.
-          // So targeting `chrome61` suffices to fix the compatibility issue.
-          config.build.cssTarget = 'chrome61'
-        }
-
-        // Babel-based legacy plugin will only override esbuild's target when rendering legacy chunks.
-        // This will cause syntax transformation to be inconsistent with polyfill behavior when rendering modern chunks only.
-        // For example, when using `Promise.allSettled` and nullish coalescing operator (both from ES2020),
-        // the latter will be retained while the former will be polyfilled.
-        // Here is a simple heuristic strategy: `target` will be overridden when modern polyfill detection is turned on
-        // if (genLegacy) { ... }
-        if (genLegacy || options.modernPolyfills && !Array.isArray(options.modernPolyfills)) {
+        if (genLegacy) {
           // Vite's default target browsers are **not** the same.
           // See https://github.com/vitejs/vite/pull/10052#issuecomment-1242076461
           overriddenBuildTarget = config.build.target !== undefined
@@ -270,6 +313,30 @@ function viteLegacyPlugin(options: Options = {}): Plugin[] {
           config.build.target = browserslistToEsbuild(options.modernTargets)
         } else {
           config.build.target = modernTargetsEsbuild
+        }
+
+        if (genLegacy) {
+          // Apply the legacy browser targets to the CSS as it's shared by both builds.
+          const legacyTargets = resolveLegacyTargets(
+            path.resolve(config.root ?? ''),
+          )
+          const objectTargets
+            = typeof legacyTargets === 'object' && !Array.isArray(legacyTargets)
+          if (objectTargets) {
+            this.warn(
+              `vite-plugin-legacy-swc is using fallback CSS targets for object-form 'targets'. Pass a Browserslist string or array to the plugin's 'targets' option to choose legacy browsers.`,
+            )
+            config.build.cssTarget = legacyCssFallbackTargets
+          } else {
+            if (config.build.cssTarget !== undefined) {
+              this.warn(
+                `vite-plugin-legacy-swc overrode 'build.cssTarget'. Pass a Browserslist string or array to the plugin's 'targets' option to choose legacy browsers.`,
+              )
+            }
+            const { default: browserslistToEsbuild }
+              = await import('browserslist-to-esbuild')
+            config.build.cssTarget = browserslistToEsbuild(legacyTargets)
+          }
         }
       }
 
@@ -314,6 +381,7 @@ function viteLegacyPlugin(options: Options = {}): Plugin[] {
     },
   }
 
+  let supportsLegacyOxcMinification: boolean | undefined
   const legacyGenerateBundlePlugin: Plugin = {
     name: 'vite:legacy-generate-polyfill-chunk',
     apply: 'build',
@@ -357,6 +425,7 @@ function viteLegacyPlugin(options: Options = {}): Plugin[] {
           excludeSystemJS: true,
           prependModernChunkLegacyGuard: genLegacy,
           isRolldownBundler,
+          supportsLegacyOxcMinification,
         })
         return
       }
@@ -396,13 +465,17 @@ function viteLegacyPlugin(options: Options = {}): Plugin[] {
           imports: legacyPolyfills,
           bundle,
           facadeToChunkMap: facadeToLegacyPolyfillMap,
-          // force using swc for legacy polyfill minification, since esbuild
-          // isn't legacy-safe
+          // Legacy polyfill chunks may fallback to terser depending on
+          // configured minifier support.
           buildOptions: resolvedConfig.build,
           format: 'iife',
           rollupOutputOptions: opts,
           excludeSystemJS: options.externalSystemJS,
+          prependModernChunkLegacyGuard: false,
           isRolldownBundler,
+          supportsLegacyOxcMinification,
+          // Don't use newer syntax for legacy polyfill chunks
+          overrideMinifyCompressTarget: 'es2015',
         })
       }
     },
@@ -429,6 +502,19 @@ function viteLegacyPlugin(options: Options = {}): Plugin[] {
       // which `vite` the plugin's own node_modules resolves to.
       isRolldownBundler = 'rolldownOptions' in config.build
 
+      const viteVersion = isRolldownBundler ? this.meta.viteVersion : undefined
+      supportsLegacyOxcMinification
+        = Boolean(viteVersion && isVersionGte(viteVersion, legacyOxcMinificationSupportedVersion))
+
+      if (!supportsLegacyOxcMinification && config.build.minify === 'oxc') {
+        config.logger.warn(
+          colors.yellow(
+            `'oxc' minifier is not supported for legacy chunks by Vite version ${viteVersion}. `
+              + `Please upgrade to Vite version ${legacyOxcMinificationSupportedVersion} or later.`,
+          ),
+        )
+      }
+
       if (isDebug) {
         console.log(`[vite-plugin-legacy-swc] modernTargets:`, modernTargets)
         console.log(
@@ -441,10 +527,7 @@ function viteLegacyPlugin(options: Options = {}): Plugin[] {
         return
       }
 
-      targets
-        = options.targets
-        || browserslistLoadConfig({ path: resolvedConfig.root })
-        || 'last 2 versions and not dead, > 0.3%, Firefox ESR'
+      targets = resolveLegacyTargets(config.root)
       if (isDebug) {
         console.log(`[vite-plugin-legacy-swc] targets:`, targets)
       }
@@ -486,23 +569,26 @@ function viteLegacyPlugin(options: Options = {}): Plugin[] {
       const createLegacyOutput = (
         outputOptions: Rollup.OutputOptions = {},
       ): Rollup.OutputOptions => {
-        // `format: 'system'` is valid on Rollup (Vite 7) but not on Rolldown
-        // (Vite 8) — Rolldown can't emit SystemJS, so we emit ESM and let SWC
-        // convert it. The `as unknown as` double cast works on both Vite
-        // versions: the `unknown` step is always non-trivial so
-        // `no-unnecessary-type-assertion` never fires.
-        const format
-          = (isRolldownBundler ? 'esm' : 'system') as unknown as Rollup.OutputOptions['format']
         return {
           ...outputOptions,
-          format,
+          // `format: 'system'` is valid on Rollup (Vite 7-) but not on Rolldown
+          format: isRolldownBundler ? 'esm' : 'system' as never,
           entryFileNames: getLegacyOutputFileName(outputOptions.entryFileNames),
           chunkFileNames: getLegacyOutputFileName(outputOptions.chunkFileNames),
+          ...(isRolldownBundler ? {
+            // for Rolldown with Oxc minifier only
+            minify: resolveLegacyOutputMinify(
+              config.build.minify,
+              supportsLegacyOxcMinification,
+              // Don't use newer syntax for legacy chunks
+              'es2015',
+            ),
+          } : undefined),
         }
       }
 
       if (isRolldownBundler) {
-        const { rolldownOptions } = config.build
+        const { rolldownOptions } = resolvedConfig.build
         const { output } = rolldownOptions
         if (Array.isArray(output)) {
           rolldownOptions.output = [
@@ -515,6 +601,7 @@ function viteLegacyPlugin(options: Options = {}): Plugin[] {
             ...(genModern ? [output ?? {}] : []),
           ]
         }
+
         // @ts-expect-error is readonly but should be injected here
         resolvedConfig.isOutputOptionsForLegacyChunks = (
           opts: Rollup.NormalizedOutputOptions,
@@ -594,7 +681,13 @@ function viteLegacyPlugin(options: Options = {}): Plugin[] {
           }
         }
 
-        if (resolvedConfig.build.sourcemap) {
+        if (!ms.hasChanged()) {
+          return null
+        }
+
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+        const configBuildOptions = this.environment?.config.build ?? resolvedConfig.build
+        if (configBuildOptions.sourcemap) {
           return {
             code: ms.toString(),
             map: ms.generateMap({ hires: 'boundary' }),
@@ -609,9 +702,8 @@ function viteLegacyPlugin(options: Options = {}): Plugin[] {
         return null
       }
 
-      if (isRolldownBundler) {
-        outputOptionsForLegacyChunks.add(opts)
-      } else {
+      outputOptionsForLegacyChunks.add(opts)
+      if (!isRolldownBundler) {
         // @ts-expect-error avoid esbuild transform on legacy chunks since it produces
         // legacy-unsafe code - e.g. rewriting object properties into shorthands
         opts.__vite_skip_esbuild__ = true
@@ -633,7 +725,9 @@ function viteLegacyPlugin(options: Options = {}): Plugin[] {
         = options.polyfills !== false && !Array.isArray(options.polyfills)
 
       // transform the legacy chunk with @swc/core
-      const sourceMaps = Boolean(resolvedConfig.build.sourcemap)
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+      const configBuildOptions = this.environment?.config.build ?? resolvedConfig.build
+      const sourceMaps = Boolean(configBuildOptions.sourcemap)
       const swc = await loadSwc()
       const minifyOptions: JsMinifyOptions = {
         compress: {
@@ -731,7 +825,9 @@ function viteLegacyPlugin(options: Options = {}): Plugin[] {
         // The legacy bundle is built first, and its index.html isn't actually emitted if
         // modern bundle will be generated. Here we simply record its corresponding legacy chunk.
         facadeToLegacyChunkMap.set(chunk.facadeModuleId, chunk.fileName)
-        if (resolvedConfig.build.chunkImportMap) {
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+        const clientBuildOptions = resolvedConfig.environments?.client.build ?? resolvedConfig.build
+        if (clientBuildOptions.chunkImportMap) {
           facadeToLegacyImportMap.set(
             chunk.facadeModuleId,
             bundle![getImportMapFilename(resolvedConfig)] as Rollup.OutputAsset,
@@ -781,16 +877,18 @@ function viteLegacyPlugin(options: Options = {}): Plugin[] {
       }
 
       // 2. inject importmaps
-      if (resolvedConfig.build.chunkImportMap) {
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+      const clientBuildOptions = resolvedConfig.environments?.client.build ?? resolvedConfig.build
+      if (clientBuildOptions.chunkImportMap) {
         const importMap = facadeToLegacyImportMap.get(chunk.facadeModuleId)!
         const decoder = new TextDecoder()
         tags.push({
           tag: 'script',
           attrs: { type: 'systemjs-importmap' },
-          children:
-            typeof importMap.source === 'string'
-              ? importMap.source
-              : decoder.decode(importMap.source),
+          children: (typeof importMap.source === 'string'
+            ? importMap.source
+            : decoder.decode(importMap.source)
+          ).replaceAll('<', '\\u003c'),
           injectTo: 'head',
         })
       }
@@ -1010,6 +1108,8 @@ async function buildPolyfillChunk({
   excludeSystemJS,
   prependModernChunkLegacyGuard,
   isRolldownBundler,
+  supportsLegacyOxcMinification,
+  overrideMinifyCompressTarget,
 }: {
   ctx: Rollup.PluginContext,
   mode: string,
@@ -1022,9 +1122,15 @@ async function buildPolyfillChunk({
   excludeSystemJS?: boolean,
   prependModernChunkLegacyGuard?: boolean,
   isRolldownBundler?: boolean,
+  supportsLegacyOxcMinification?: boolean,
+  overrideMinifyCompressTarget?: BuildOptions['target'],
 }) {
-  const { minify, assetsDir, terserOptions, sourcemap } = buildOptions
-  const sourceMaps = Boolean(sourcemap)
+  const { assetsDir, sourcemap, target, terserOptions } = buildOptions
+  const minifyCompressTarget = overrideMinifyCompressTarget ?? target
+  const minify = resolveLegacyBuildMinify(
+    buildOptions.minify,
+    supportsLegacyOxcMinification,
+  )
   const minifyOptions: JsMinifyOptions = {
     compress: {
       // Different defaults between terser and swc
@@ -1034,8 +1140,8 @@ async function buildPolyfillChunk({
     },
     mangle: true,
     safari10: true,
-    ...terserOptions as JsMinifyOptions,
-    sourceMap: sourceMaps,
+    ...resolveJsMinifyOptions(terserOptions),
+    sourceMap: Boolean(sourcemap),
   }
   const res = await build({
     mode,
@@ -1046,11 +1152,11 @@ async function buildPolyfillChunk({
     plugins: [
       polyfillsPlugin(imports, excludeSystemJS),
       prependModernChunkLegacyGuard && prependModernChunkLegacyGuardPlugin(),
-      minify && minifyPlugin(minifyOptions),
+      minify === 'swc' && minifyPlugin(minifyOptions),
     ],
     build: {
       write: false,
-      minify: false,
+      minify: minify === 'swc' ? false : minify,
       assetsDir,
       sourcemap,
       [isRolldownBundler ? 'rolldownOptions' : 'rollupOptions']: {
@@ -1058,11 +1164,18 @@ async function buildPolyfillChunk({
           polyfills: polyfillId,
         },
         output: {
-          minify: false, // used by rolldown
           format,
           hashCharacters: rollupOutputOptions.hashCharacters,
           entryFileNames: rollupOutputOptions.entryFileNames,
           sourcemapBaseUrl: rollupOutputOptions.sourcemapBaseUrl,
+          ...(isRolldownBundler ? {
+            // for Rolldown with Oxc minifier only
+            minify: resolveLegacyOutputMinify(
+              buildOptions.minify,
+              supportsLegacyOxcMinification,
+              minifyCompressTarget,
+            ),
+          } : undefined),
         },
       } satisfies BuildOptions['rolldownOptions'],
     },
@@ -1094,13 +1207,7 @@ async function buildPolyfillChunk({
     }
   }
 
-  // add the chunk to the bundle using emitFile for Rolldown compatibility.
-  // The extra prebuilt-chunk fields (`name`, `facadeModuleId`, `isEntry`,
-  // `isDynamicEntry`) are accepted by Rolldown (Vite 8) and newer Rollup at
-  // runtime but absent from Vite 7's rollup.d.ts. The `as unknown as` double
-  // cast silences the excess-property check on Vite 7 without triggering
-  // `no-unnecessary-type-assertion` on Vite 8 (the `unknown` step is always
-  // non-trivial).
+  // add the chunk to the bundle
   ctx.emitFile({
     type: 'prebuilt-chunk',
     name: polyfillChunk.name,
@@ -1264,7 +1371,7 @@ function wrapIIFESwcPlugin(): SwcPlugin {
   }
 }
 
-export const cspHashes = [
+export const cspHashes: string[] = [
   safari10NoModuleFix,
   systemJSInlineCode,
   detectModernBrowserCode,
