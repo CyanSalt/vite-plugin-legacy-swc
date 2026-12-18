@@ -58,6 +58,7 @@
     ]
   },
   "dependencies": {
+    "@jridgewell/remapping": "^2.3.5",
     "@swc/core": "^1.15.41",
     "browserslist": "^4.28.4",
     "browserslist-to-esbuild": "^2.1.1",

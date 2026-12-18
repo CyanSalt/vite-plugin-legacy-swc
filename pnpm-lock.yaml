@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@jridgewell/remapping':
+        specifier: ^2.3.5
+        version: 2.3.5
       '@swc/core':
         specifier: ^1.15.41
         version: 1.15.41

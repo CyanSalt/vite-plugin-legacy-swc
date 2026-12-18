@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import remapping from '@jridgewell/remapping'
 import type {
   EnvConfig,
   JsMinifyOptions,
@@ -621,6 +622,22 @@ function viteLegacyPlugin(options: Options = {}): Plugin[] {
           ]
         }
       }
+
+      // Replace Terser only on the legacy outputs handled by SWC
+      const minify = resolveLegacyBuildMinify(
+        config.build.minify,
+        supportsLegacyOxcMinification,
+      )
+      if (minify === 'swc') {
+        const terser = config.plugins.find(plugin => plugin.name === 'vite:terser')
+        if (terser && typeof terser.renderChunk === 'function') {
+          const renderChunk = terser.renderChunk
+          terser.renderChunk = function (...args) {
+            if (outputOptionsForLegacyChunks.has(args[2])) return null
+            return renderChunk.apply(this, args)
+          }
+        }
+      }
     },
 
     async renderChunk(raw, chunk, opts, { chunks }) {
@@ -729,71 +746,48 @@ function viteLegacyPlugin(options: Options = {}): Plugin[] {
       const configBuildOptions = this.environment?.config.build ?? resolvedConfig.build
       const sourceMaps = Boolean(configBuildOptions.sourcemap)
       const swc = await loadSwc()
-      const minifyOptions: JsMinifyOptions = {
-        compress: {
-          // Different defaults between terser and swc
-          dead_code: true,
-          keep_fargs: true,
-          passes: 1,
-        },
-        mangle: true,
-        safari10: true,
-        ...resolvedConfig.build.terserOptions as JsMinifyOptions,
-        sourceMap: Boolean(opts.sourcemap),
-        module: opts.format.startsWith('es'),
-        toplevel: opts.format === 'cjs',
-      }
-
-      // Lower both outputs before usage detection so that dependencies introduced
-      // by SWC helpers are included. Rolldown also needs ESM → SystemJS conversion.
-      const minifyMangle = Boolean(resolvedConfig.build.minify && minifyOptions.mangle)
-      const mangleOnlyJsc = {
-        assumptions,
-        minify: { ...minifyOptions, compress: false },
-        transform: {
-          optimizer: {
-            globals: {
-              vars: { [legacyEnvVarMarker]: 'true', [modernEnvVarMarker]: 'false' },
+      const minify = resolveLegacyBuildMinify(
+        resolvedConfig.build.minify,
+        supportsLegacyOxcMinification,
+      )
+      const transformResult = await swc.transform(raw, {
+        swcrc: false,
+        configFile: false,
+        sourceMaps,
+        env: createSwcEnvOptions(targets, { needPolyfills: false }),
+        module: isRolldownBundler ? { type: 'systemjs' } : undefined,
+        inputSourceMap: false,
+        jsc: {
+          assumptions,
+          minify: minify === 'swc' ? {
+            compress: {
+              // Different defaults between terser and swc
+              dead_code: true,
+              keep_fargs: true,
+              passes: 1,
+            },
+            mangle: true,
+            safari10: true,
+            ...resolveJsMinifyOptions(resolvedConfig.build.terserOptions),
+          } : undefined,
+          transform: {
+            optimizer: {
+              globals: {
+                vars: { [legacyEnvVarMarker]: 'true', [modernEnvVarMarker]: 'false' },
+              },
             },
           },
         },
-      }
-
-      let transformResult: { code: string, map?: string }
-
-      if (isRolldownBundler) {
-        transformResult = await swc.transform(raw, {
-          swcrc: false,
-          configFile: false,
-          sourceMaps,
-          module: { type: 'systemjs' },
-          env: createSwcEnvOptions(targets, { needPolyfills: false }),
-          inputSourceMap: false,
-          minify: minifyMangle,
-          jsc: mangleOnlyJsc,
-        })
-      } else {
-        transformResult = await swc.transform(raw, {
-          swcrc: false,
-          configFile: false,
-          sourceMaps,
-          env: createSwcEnvOptions(targets, { needPolyfills: false }),
-          inputSourceMap: false,
-          minify: minifyMangle,
-          jsc: mangleOnlyJsc,
-        })
-      }
-
+      })
+      // Scan after lowering to include dependencies introduced by SWC helpers.
       if (needPolyfills) {
-        transformResult = await swc.transform(transformResult.code, {
-          swcrc: false,
-          configFile: false,
-          sourceMaps,
-          inputSourceMap: transformResult.map,
-          env: createSwcEnvOptions(targets, { needPolyfills }),
-        })
+        await detectPolyfills(
+          transformResult.code,
+          targets,
+          assumptions,
+          polyfillsDiscovered.legacy,
+        )
       }
-
       // collect and remove polyfill imports, then wrap in IIFE
       const plugin = swc.plugins([
         recordAndRemovePolyfillSwcPlugin(polyfillsDiscovered.legacy),
@@ -804,17 +798,12 @@ function viteLegacyPlugin(options: Options = {}): Plugin[] {
         swcrc: false,
         configFile: false,
         sourceMaps,
-        inputSourceMap: transformResult.map,
-        minify: Boolean(resolvedConfig.build.minify && minifyOptions.compress),
-        jsc: {
-          // compress only
-          minify: {
-            ...minifyOptions,
-            mangle: false,
-          },
-        },
+        minify: minify === 'swc',
       })
-
+      // Chain the maps explicitly because `swc.print` ignores `inputSourceMap`
+      if (result.map && transformResult.map) {
+        result.map = remapping([result.map, transformResult.map], () => null).toString()
+      }
       return result
     },
 
