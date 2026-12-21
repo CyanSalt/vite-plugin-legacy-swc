@@ -54,7 +54,7 @@ test.each([
     logLevel: 'silent',
     plugins: [
       virtual({
-        'entry.js': `window.foo = value => [...value].join(', ');`,
+        'entry.js': `window.foo = value => [...value]`,
       }),
       legacy({
         targets: 'IE 11',
@@ -80,7 +80,7 @@ test.each([
   evaluate(`delete Array.from`)
   loadScript(polyfill)
   await load(entry)
-  expect(evaluate(`window.foo(new Set([1, 2]))`)).toBe('1, 2')
+  expect(evaluate(`window.foo(new Set([1, 2]))`)).toEqual([1, 2])
 })
 
 test.each([

@@ -19,7 +19,7 @@ export async function createSystemJSContext(
   const context = createContext({
     ...globals,
     URL,
-    importScript(url: string) {
+    __importScript(url: string) {
       const name = new URL(url).pathname.slice(1)
       const chunk = outputs.find((item): item is Rollup.OutputChunk => item.type === 'chunk' && item.fileName === name)
       loadScript(chunk!)
@@ -38,7 +38,7 @@ export async function createSystemJSContext(
   )
   runInContext(`
     System.instantiate = url => {
-      importScript(url)
+      __importScript(url)
       return System.getRegister()
     }
   `, context)

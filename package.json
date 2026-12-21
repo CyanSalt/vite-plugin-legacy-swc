@@ -60,30 +60,29 @@
   "dependencies": {
     "@jridgewell/remapping": "^2.3.5",
     "@swc/core": "^1.15.41",
-    "browserslist": "^4.28.4",
+    "browserslist": "^4.29.6",
     "browserslist-to-esbuild": "^2.1.1",
-    "core-js": "^3.49.0",
-    "magic-string": "^0.30.21",
+    "core-js": "^3.52.0",
+    "magic-string": "^1.5.1",
     "regenerator-runtime": "^0.14.1",
     "systemjs": "^6.15.1"
   },
   "devDependencies": {
     "@cyansalt/eslint-config": "^4.6.0",
     "@cyansalt/tsconfig": "^3.0.2",
-    "@release-it/conventional-changelog": "^11.0.1",
-    "@rollup/plugin-virtual": "^3.0.2",
+    "@release-it/conventional-changelog": "^12.0.2",
+    "@rollup/plugin-virtual": "^3.1.0",
     "@types/node": "^24.13.2",
-    "acorn": "^8.17.0",
-    "eslint": "^10.5.0",
+    "acorn": "^8.19.2",
+    "eslint": "^10.17.0",
     "picocolors": "^1.1.1",
-    "release-it": "^20.2.0",
-    "rollup": "^4.62.2",
+    "release-it": "^21.3.0",
     "rollup-vite": "npm:vite@^7.3.8",
-    "terser": "^5.48.0",
-    "tsdown": "^0.22.3",
-    "typescript": "^5.9.3",
+    "terser": "^5.51.4",
+    "tsdown": "^0.23.11",
+    "typescript": "^6.0.3",
     "vite": "^8.4.4",
-    "vitest": "^4.1.9"
+    "vitest": "^5.1.2"
   },
   "peerDependencies": {
     "vite": ">=4.0.0"
