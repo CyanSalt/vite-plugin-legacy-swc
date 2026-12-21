@@ -191,10 +191,11 @@ const outputOptionsForLegacyChunks
 
 function resolveLegacyOutputMinify(
   minify: BuildOptions['minify'],
+  explicitOxc: boolean | undefined,
   supportsOxc: boolean | undefined,
   target?: BuildOptions['target'],
 ): Rollup.OutputOptions['minify'] {
-  const usesOxc = supportsOxc && (minify === 'oxc' || minify === true)
+  const usesOxc = supportsOxc && explicitOxc && (minify === 'oxc' || minify === true)
   if (!usesOxc) return false
   if (target === undefined || target === false) return true
   return { compress: { target } }
@@ -202,9 +203,10 @@ function resolveLegacyOutputMinify(
 
 function resolveLegacyBuildMinify(
   minify: BuildOptions['minify'],
+  explicitOxc: boolean | undefined,
   supportsOxc: boolean | undefined,
 ): 'oxc' | 'swc' | false {
-  const usesOxc = supportsOxc && (minify === 'oxc' || minify === true)
+  const usesOxc = supportsOxc && explicitOxc && (minify === 'oxc' || minify === true)
   return usesOxc ? 'oxc' : (minify ? 'swc' : false)
 }
 
@@ -288,6 +290,7 @@ function viteLegacyPlugin(options: Options = {}): Plugin[] {
     })
   }
 
+  let explicitOxcMinification = false
   let overriddenBuildTarget = false
   let overriddenBuildTargetOnlyModern = false
   let overriddenDefaultModernTargets = false
@@ -295,6 +298,9 @@ function viteLegacyPlugin(options: Options = {}): Plugin[] {
     name: 'vite:legacy-config',
 
     async config(config, env) {
+      // Vite normalizes both true and an omitted minify option to 'oxc'.
+      explicitOxcMinification = config.build?.minify === 'oxc'
+
       if (env.command === 'build' && !config.build?.ssr) {
         config.build ??= {}
 
@@ -426,6 +432,7 @@ function viteLegacyPlugin(options: Options = {}): Plugin[] {
           excludeSystemJS: true,
           prependModernChunkLegacyGuard: genLegacy,
           isRolldownBundler,
+          explicitOxcMinification,
           supportsLegacyOxcMinification,
         })
         return
@@ -474,6 +481,7 @@ function viteLegacyPlugin(options: Options = {}): Plugin[] {
           excludeSystemJS: options.externalSystemJS,
           prependModernChunkLegacyGuard: false,
           isRolldownBundler,
+          explicitOxcMinification,
           supportsLegacyOxcMinification,
           // Don't use newer syntax for legacy polyfill chunks
           overrideMinifyCompressTarget: 'es2015',
@@ -507,7 +515,7 @@ function viteLegacyPlugin(options: Options = {}): Plugin[] {
       supportsLegacyOxcMinification
         = Boolean(viteVersion && isVersionGte(viteVersion, legacyOxcMinificationSupportedVersion))
 
-      if (!supportsLegacyOxcMinification && config.build.minify === 'oxc') {
+      if (!supportsLegacyOxcMinification && explicitOxcMinification) {
         config.logger.warn(
           colors.yellow(
             `'oxc' minifier is not supported for legacy chunks by Vite version ${viteVersion}. `
@@ -580,6 +588,7 @@ function viteLegacyPlugin(options: Options = {}): Plugin[] {
             // for Rolldown with Oxc minifier only
             minify: resolveLegacyOutputMinify(
               config.build.minify,
+              explicitOxcMinification,
               supportsLegacyOxcMinification,
               // Don't use newer syntax for legacy chunks
               'es2015',
@@ -626,6 +635,7 @@ function viteLegacyPlugin(options: Options = {}): Plugin[] {
       // Replace Terser only on the legacy outputs handled by SWC
       const minify = resolveLegacyBuildMinify(
         config.build.minify,
+        explicitOxcMinification,
         supportsLegacyOxcMinification,
       )
       if (minify === 'swc') {
@@ -748,6 +758,7 @@ function viteLegacyPlugin(options: Options = {}): Plugin[] {
       const swc = await loadSwc()
       const minify = resolveLegacyBuildMinify(
         resolvedConfig.build.minify,
+        explicitOxcMinification,
         supportsLegacyOxcMinification,
       )
       const transformResult = await swc.transform(raw, {
@@ -1097,6 +1108,7 @@ async function buildPolyfillChunk({
   excludeSystemJS,
   prependModernChunkLegacyGuard,
   isRolldownBundler,
+  explicitOxcMinification,
   supportsLegacyOxcMinification,
   overrideMinifyCompressTarget,
 }: {
@@ -1111,6 +1123,7 @@ async function buildPolyfillChunk({
   excludeSystemJS?: boolean,
   prependModernChunkLegacyGuard?: boolean,
   isRolldownBundler?: boolean,
+  explicitOxcMinification?: boolean,
   supportsLegacyOxcMinification?: boolean,
   overrideMinifyCompressTarget?: BuildOptions['target'],
 }) {
@@ -1118,6 +1131,7 @@ async function buildPolyfillChunk({
   const minifyCompressTarget = overrideMinifyCompressTarget ?? target
   const minify = resolveLegacyBuildMinify(
     buildOptions.minify,
+    explicitOxcMinification,
     supportsLegacyOxcMinification,
   )
   const minifyOptions: JsMinifyOptions = {
@@ -1161,6 +1175,7 @@ async function buildPolyfillChunk({
             // for Rolldown with Oxc minifier only
             minify: resolveLegacyOutputMinify(
               buildOptions.minify,
+              explicitOxcMinification,
               supportsLegacyOxcMinification,
               minifyCompressTarget,
             ),

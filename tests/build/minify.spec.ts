@@ -1,5 +1,6 @@
 import { createContext, runInContext } from 'node:vm'
 import virtual from '@rollup/plugin-virtual'
+import { parse } from 'acorn'
 import { build as rollupViteBuild } from 'rollup-vite'
 import { minify } from 'terser'
 import type { Rollup } from 'vite'
@@ -14,17 +15,27 @@ vi.mock(import('terser'), async importOriginal => {
 })
 
 test.each([
-  { bundler: 'rollup', build: rollupViteBuild },
-  { bundler: 'rolldown', build: rolldownViteBuild },
-])('applies build.terserOptions when SWC minifies legacy chunks on $bundler', async ({ bundler, build }) => {
+  { bundler: 'rollup', build: rollupViteBuild, minify: true },
+  { bundler: 'rollup', build: rollupViteBuild, minify: false },
+  { bundler: 'rolldown', build: rolldownViteBuild, minify: undefined },
+  { bundler: 'rolldown', build: rolldownViteBuild, minify: true },
+  { bundler: 'rolldown', build: rolldownViteBuild, minify: false },
+  { bundler: 'rolldown', build: rolldownViteBuild, minify: 'terser' },
+  { bundler: 'rolldown', build: rolldownViteBuild, minify: 'oxc' },
+])('selects the legacy chunk minifier on $bundler with minify: $minify', async ({ bundler, build, minify: minifyOptions }) => {
   const result = await build({
     configFile: false,
     logLevel: 'silent',
     plugins: [
       virtual({
-        'entry.js': `window.bar = foo`,
+        'entry.js': `
+          window.bar = foo;
+          window.baz = () => import('./lazy.js')
+        `,
+        'lazy.js': `export const qux = 42`,
       }),
       legacy({
+        targets: 'IE 11',
         polyfills: false,
         externalSystemJS: true,
         renderModernChunks: false,
@@ -32,7 +43,7 @@ test.each([
     ],
     build: {
       write: false,
-      minify: 'terser',
+      minify: minifyOptions as never,
       terserOptions: {
         compress: {
           global_defs: { foo: 2 },
@@ -48,11 +59,25 @@ test.each([
     return chunk.type === 'chunk' && chunk.isEntry
   })!
 
+  const dynamic = outputs.find((chunk): chunk is Rollup.OutputChunk => {
+    return chunk.type === 'chunk' && chunk.isDynamicEntry
+  })!
+
+  if (minifyOptions !== 'oxc') {
+    expect(() => parse(entry.code, { ecmaVersion: 5 })).not.toThrow()
+    expect(() => parse(dynamic.code, { ecmaVersion: 5 })).not.toThrow()
+  }
+
   const { load, evaluate } = await createSystemJSContext(outputs, {
     foo: 1,
   })
   await load(entry)
-  expect(evaluate(`window.bar`)).toBe(2)
+  if (minifyOptions === false) {
+    expect(evaluate(`window.bar`)).toBe(1)
+  } else if (minifyOptions !== 'oxc') {
+    expect(evaluate(`window.bar`)).toBe(2)
+  }
+  await expect(evaluate(`window.baz().then(({ qux }) => qux)`)).resolves.toBe(42)
 })
 
 test.each([
@@ -137,9 +162,14 @@ test.each([
 })
 
 test.each([
-  { bundler: 'rollup', build: rollupViteBuild },
-  { bundler: 'rolldown', build: rolldownViteBuild },
-])('minifies legacy polyfill chunks with SWC on $bundler', async ({ bundler, build }) => {
+  { bundler: 'rollup', build: rollupViteBuild, minify: true },
+  { bundler: 'rollup', build: rollupViteBuild, minify: false },
+  { bundler: 'rolldown', build: rolldownViteBuild, minify: undefined },
+  { bundler: 'rolldown', build: rolldownViteBuild, minify: true },
+  { bundler: 'rolldown', build: rolldownViteBuild, minify: false },
+  { bundler: 'rolldown', build: rolldownViteBuild, minify: 'terser' },
+  { bundler: 'rolldown', build: rolldownViteBuild, minify: 'oxc' },
+])('selects the legacy polyfill minifier on $bundler with minify: $minify', async ({ bundler, build, minify: minifyOptions }) => {
   const result = await build({
     configFile: false,
     logLevel: 'silent',
@@ -155,7 +185,7 @@ test.each([
     ],
     build: {
       write: false,
-      minify: 'terser',
+      minify: minifyOptions as never,
       terserOptions: {
         compress: {
           global_defs: { 'Math.sign': 'polyfill-probe' },
@@ -178,7 +208,9 @@ test.each([
     delete Math.sign
   `, context)
   runInContext(polyfill.code, context)
-  expect(runInContext('Math.sign', context)).toBe('polyfill-probe')
+  if (minifyOptions !== false && minifyOptions !== 'oxc') {
+    expect(runInContext('Math.sign', context)).toBe('polyfill-probe')
+  }
 })
 
 test.each([
