@@ -1308,27 +1308,6 @@ function recordAndRemovePolyfillSwcPlugin(
         polyfills.add(node.source.value)
         return false
       }
-
-      if (node.type === 'VariableDeclaration') {
-        node.declarations = node.declarations.filter((declaration) => {
-          if (
-            declaration.init?.type === 'CallExpression'
-            && declaration.init.callee.type === 'Identifier'
-            && declaration.init.callee.value === 'require'
-            && declaration.init.arguments[0].expression.type === 'StringLiteral'
-          ) {
-            polyfills.add(declaration.init.arguments[0].expression.value)
-            return false
-          }
-
-          return true
-        })
-
-        if (node.declarations.length === 0) {
-          return false
-        }
-      }
-
       return true
     })
     return program
