@@ -40,8 +40,11 @@ test.each([
 
   const { loadScript, load, evaluate } = await createSystemJSContext(outputs)
   evaluate(`delete Object.fromEntries`)
-  loadScript(polyfill)
   await load(entry)
+  // Polyfills should be moved into the polyfill chunk
+  expect(evaluate(`Object.fromEntries`)).toBe(undefined)
+
+  loadScript(polyfill)
   expect(evaluate(`window.foo()`)).toEqual({ bar: 42 })
 })
 
