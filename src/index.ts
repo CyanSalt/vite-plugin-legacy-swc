@@ -3,12 +3,9 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import remapping from '@jridgewell/remapping'
-import type {
-  EnvConfig,
-  JsMinifyOptions,
-  Statement,
-  Plugin as SwcPlugin,
-} from '@swc/core'
+import type { EnvConfig, JsMinifyOptions } from '@swc/core'
+import type { PlainJsPlugin } from '@swc-next/transformer'
+import { transformSync } from '@swc-next/transformer'
 import browserslist from 'browserslist'
 import MagicString from 'magic-string'
 import colors from 'picocolors'
@@ -799,23 +796,26 @@ function viteLegacyPlugin(options: Options = {}): Plugin[] {
           polyfillsDiscovered.legacy,
         )
       }
-      // collect and remove polyfill imports, then wrap in IIFE
-      const plugin = swc.plugins([
-        recordAndRemovePolyfillSwcPlugin(polyfillsDiscovered.legacy),
-        wrapIIFESwcPlugin(),
-      ])
-      const ast = await swc.parse(transformResult.code)
-      const result = await swc.print(plugin(ast), {
-        swcrc: false,
-        configFile: false,
-        sourceMaps,
-        minify: minify === 'swc',
+      const result = transformSync(transformResult.code, {
+        filename: chunk.fileName,
+        parser: {
+          lang: 'js',
+          sourceType: 'script',
+        },
+        sourceMap: sourceMaps,
+        generator: {
+          minify: minify === 'swc',
+        },
+        plugins: [
+          wrapIIFESwcNextPlugin(),
+        ],
       })
-      // Chain the maps explicitly because `swc.print` ignores `inputSourceMap`
-      if (result.map && transformResult.map) {
-        result.map = remapping([result.map, transformResult.map], () => null).toString()
+      return {
+        code: result.code,
+        map: result.map && transformResult.map
+          ? remapping([result.map as never, transformResult.map], () => null).toString()
+          : result.map,
       }
-      return result
     },
 
     transformIndexHtml(html, { chunk, bundle }) {
@@ -1299,58 +1299,50 @@ function isLegacyBundle(bundle: Rollup.OutputBundle) {
   return Boolean(entryChunk?.fileName.includes('-legacy'))
 }
 
-function recordAndRemovePolyfillSwcPlugin(
-  polyfills: Set<string>,
-): SwcPlugin {
-  return program => {
-    program.body = program.body.filter((node) => {
-      if (node.type === 'ImportDeclaration') {
-        polyfills.add(node.source.value)
-        return false
-      }
-      return true
-    })
-    return program
-  }
-}
-
-function wrapIIFESwcPlugin(): SwcPlugin {
-  // `ctxt` on nodes will be validated by @swc/core@>=1.7.0
-  return program => {
-    program.body = [
-      {
-        type: 'ExpressionStatement',
-        span: { start: 0, end: 0, ctxt: 0 },
-        ['ctxt' as never]: 0,
-        expression: {
-          type: 'CallExpression',
-          span: { start: 0, end: 0, ctxt: 0 },
-          ['ctxt' as never]: 0,
-          callee: {
-            type: 'ParenthesisExpression',
-            span: { start: 0, end: 0, ctxt: 0 },
-            ['ctxt' as never]: 0,
+function wrapIIFESwcNextPlugin(): PlainJsPlugin {
+  return {
+    name: 'wrap-iife',
+    stage: 'beforeCodegen',
+    visitor: {
+      Program(program, context) {
+        program.body = [
+          {
+            type: 'ExpressionStatement',
             expression: {
-              type: 'FunctionExpression',
-              params: [],
-              decorators: [],
-              span: { start: 0, end: 0, ctxt: 0 },
-              ['ctxt' as never]: 0,
-              body: {
-                type: 'BlockStatement',
-                span: { start: 0, end: 0, ctxt: 0 },
-                ['ctxt' as never]: 0,
-                stmts: program.body as Statement[],
+              type: 'CallExpression',
+              arguments: [],
+              optional: false,
+              callee: {
+                type: 'ParenthesizedExpression',
+                expression: {
+                  type: 'FunctionExpression',
+                  id: null,
+                  params: [],
+                  async: false,
+                  generator: false,
+                  expression: false,
+                  body: {
+                    type: 'BlockStatement',
+                    body: program.body,
+                    start: 0,
+                    end: 0,
+                  },
+                  start: 0,
+                  end: 0,
+                },
+                start: 0,
+                end: 0,
               },
-              generator: false,
-              async: false,
+              start: 0,
+              end: 0,
             },
+            start: 0,
+            end: 0,
           },
-          arguments: [],
-        },
+        ]
+        context.skip()
       },
-    ]
-    return program
+    },
   }
 }
 

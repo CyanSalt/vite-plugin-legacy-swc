@@ -51,7 +51,7 @@ test.each([
 test.each([
   { bundler: 'rollup', build: rollupViteBuild },
   { bundler: 'rolldown', build: rolldownViteBuild },
-])('automatically polyfills APIs introduced by lowering syntax on $bundler', async ({ bundler, build }) => {
+])('automatically polyfills APIs introduced by lowering syntax on $bundler (#30)', async ({ bundler, build }) => {
   const result = await build({
     configFile: false,
     logLevel: 'silent',
@@ -89,7 +89,7 @@ test.each([
 test.each([
   { bundler: 'rollup', build: rollupViteBuild },
   { bundler: 'rolldown', build: rolldownViteBuild },
-])('automatic modern polyfills preserve native standard Set methods on $bundler', async ({ bundler, build }) => {
+])('automatic modern polyfills preserve native standard Set methods on $bundler (#31)', async ({ bundler, build }) => {
   const methods = [
     'union',
     'intersection',

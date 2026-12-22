@@ -38,10 +38,23 @@ test.each([
     },
   })
   const outputs = getOutputs(result)
-  const chunk = outputs.find(item => item.type === 'chunk' && item.isDynamicEntry) as Rollup.OutputChunk
+  const chunk = outputs.find((item): item is Rollup.OutputChunk => {
+    return item.type === 'chunk' && item.isDynamicEntry
+  })!
 
   expect(chunk.map!.sourcesContent).toContain(lazy)
-  expect(chunk.map!.mappings).toBeTruthy()
+
+  const sourcemap = new SourceMap(JSON.parse(chunk.map!.toString()))
+  const generatedOffset = chunk.code.indexOf('flatMap')
+  expect(generatedOffset).toBeGreaterThan(0)
+  const generated = getLineInfo(chunk.code, generatedOffset)
+  const expected = getLineInfo(lazy, lazy.indexOf('flatMap'))
+
+  expect(sourcemap.findOrigin(generated.line, generated.column + 1)).toMatchObject({
+    fileName: expect.stringMatching(/(?:^|\/)lazy\.js$/),
+    lineNumber: expected.line,
+    columnNumber: expected.column + 1,
+  })
 })
 
 test.each([

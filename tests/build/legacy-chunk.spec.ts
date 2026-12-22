@@ -42,6 +42,43 @@ test.each([
 })
 
 test.each([
+  { bundler: 'rollup', build: rollupViteBuild, minify: false },
+  { bundler: 'rollup', build: rollupViteBuild, minify: true },
+  { bundler: 'rolldown', build: rolldownViteBuild, minify: false },
+  { bundler: 'rolldown', build: rolldownViteBuild, minify: true },
+])('preserves an overflowing numeric literal on $bundler with minify: $minify (#34)', async ({ bundler, build, minify }) => {
+  const result = await build({
+    configFile: false,
+    logLevel: 'silent',
+    plugins: [
+      virtual({
+        'entry.js': `window.foo = 1e500`,
+      }),
+      legacy({
+        targets: ['iOS >= 10', 'Android >= 5'],
+        polyfills: false,
+        externalSystemJS: true,
+        renderModernChunks: false,
+      }) as never,
+    ],
+    build: {
+      write: false,
+      minify,
+      [bundler === 'rollup' ? 'rollupOptions' : 'rolldownOptions']: {
+        input: 'entry.js',
+      },
+    },
+  })
+  const outputs = getOutputs(result)
+  const entry = outputs.find((chunk): chunk is Rollup.OutputChunk => {
+    return chunk.type === 'chunk' && chunk.isEntry
+  })!
+  const { load, evaluate } = await createSystemJSContext(outputs)
+  await load(entry)
+  expect(evaluate('window.foo')).toBe(Infinity)
+})
+
+test.each([
   { bundler: 'rollup', build: rollupViteBuild },
   { bundler: 'rolldown', build: rolldownViteBuild },
 ])('loads a dynamic legacy chunk through SystemJS on $bundler', async ({ bundler, build }) => {
