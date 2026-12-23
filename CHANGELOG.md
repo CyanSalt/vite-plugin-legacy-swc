@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.1.2](https://github.com/CyanSalt/vite-plugin-legacy-swc/compare/v2.1.1...v2.1.2) (2026-12-23)
+
+### Bug Fixes
+
+* detect polyfills required by lowered SWC helpers on Rollup ([0ede1b0](https://github.com/CyanSalt/vite-plugin-legacy-swc/commit/0ede1b03221be249781d726cbadce8e1030ba18a))
+* finalize SWC polyfill output before hashing and mapping ([cc45ae1](https://github.com/CyanSalt/vite-plugin-legacy-swc/commit/cc45ae1b3342486ceddd4c7b592e10ead7c87baf))
+* guard Rolldown-only import-map options on Vite 7 ([a1ebc30](https://github.com/CyanSalt/vite-plugin-legacy-swc/commit/a1ebc30c81c7a6c8112868c54f3abe307efb0c0b))
+* parse-print step with swc ([2487d2d](https://github.com/CyanSalt/vite-plugin-legacy-swc/commit/2487d2d81d8d047f3facb2859d1dbb606c9b6056))
+* preserve standard Set semantics in automatic polyfills ([b8e5f9b](https://github.com/CyanSalt/vite-plugin-legacy-swc/commit/b8e5f9bfe5ef67b4a9e41c5b8f28ce397e5166e3))
+* remapping and polyfills when downgrading ([6541fbd](https://github.com/CyanSalt/vite-plugin-legacy-swc/commit/6541fbd29512a1c0864f2b8255b33083f0da55f1))
+* remove require detection ([64e8a59](https://github.com/CyanSalt/vite-plugin-legacy-swc/commit/64e8a5979aceda3c3c85451269ab82ebbe75318e))
+* rolldown types ([984e31b](https://github.com/CyanSalt/vite-plugin-legacy-swc/commit/984e31b8f4fbc31b61e48641507bd661d89f9f06))
+* share polyfill detection after targeted lowering ([f8c43c3](https://github.com/CyanSalt/vite-plugin-legacy-swc/commit/f8c43c32494b362bbd8460d1969970fe36967e13))
+* simplify polyfill minifier configuration ([e5d6ee6](https://github.com/CyanSalt/vite-plugin-legacy-swc/commit/e5d6ee67dd3330661170b219d912e381e82a2a57))
+* sync upstream codes ([19b81c2](https://github.com/CyanSalt/vite-plugin-legacy-swc/commit/19b81c27020ec8126412802e7414e5de6ced6533))
+* use swc as minifier when minify is implicit ([761bd8f](https://github.com/CyanSalt/vite-plugin-legacy-swc/commit/761bd8f6a9e58c5d5bdd6be45113c91787d16c7c))
+
 ## [2.1.1](https://github.com/CyanSalt/vite-plugin-legacy-swc/compare/v2.1.0...v2.1.1) (2026-06-24)
 
 ### Bug Fixes
