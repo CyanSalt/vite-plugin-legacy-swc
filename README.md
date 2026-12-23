@@ -6,17 +6,15 @@ Provides legacy browsers support for the production build with [SWC](https://git
 
 This package is intended to replace [`@vitejs/plugin-legacy`](https://www.npmjs.com/package/@vitejs/plugin-legacy) in performance-sensitive situations. It is basically an implementation of [vitejs/vite#4105](https://github.com/vitejs/vite/pull/4105).
 
-As for performance, for reference, the results of my tests on a huge private project (with `{ modernPolyfills: true }`) are as follows:
+As for performance, for reference, the results of [Excalidraw benchmark](./playground/benchmark) (with `{ modernPolyfills: true }`) are as follows:
 
-| | Without legacy browsers support | With `@vitejs/plugin-legacy` | With `vite-plugin-legacy-swc` |
-| --- | --- | --- | --- |
-| CPU Time | 146.45s | 697.82s | 295.04s |
-| JS Asset Size* | 9.5M | 22M | 21M |
-| JS Asset Size Without Legacy Chunks | 9.5M | 9.6M | 9.6M |
+| | Without legacy browsers support | With `@vitejs/plugin-legacy` | With `vite-plugin-legacy-swc` | Change |
+| --- | --- | --- | --- | --- |
+| CPU Time | 16.41s | 82.38s | 28.57s | −65.32% |
+| JS Asset Size* | 7.3 MB | 15 MB | 14.9 MB | −1.82% |
+| JS Asset Size Without Legacy Chunks | 7.3 MB | 7.5 MB | 7.5 MB | +2.55% |
 
-Compared to `@vitejs/plugin-legacy`, `vite-plugin-legacy-swc` **saves 58% of time and 4% of JS asset size**.
-
-*\* In my current tests, `@vitejs/plugin-legacy` does not generate source maps for legacy chunks correctly, so the asset size statistics exclude the source maps.*
+*\* SWC's compression tends to produce slightly smaller legacy chunks overall, while its coarser-grained polyfill detection tends to produce slightly larger polyfill chunks than Babel's.*
 
 ---
 

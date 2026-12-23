@@ -1,6 +1,7 @@
 {
   "files": [],
   "references": [
+    { "path": "./playground/benchmark/tsconfig.json" },
     { "path": "./playground/rollup-vite/tsconfig.json" },
     { "path": "./tsconfig.lib.json" },
     { "path": "./tsconfig.node.json" }
