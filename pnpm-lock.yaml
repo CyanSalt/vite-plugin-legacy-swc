@@ -48,6 +48,9 @@ importers:
       '@rollup/plugin-virtual':
         specifier: ^3.1.0
         version: 3.1.0(rollup@4.62.2)
+      '@types/esquery':
+        specifier: ^1.5.4
+        version: 1.5.4
       '@types/node':
         specifier: ^24.13.2
         version: 24.13.2
@@ -57,6 +60,9 @@ importers:
       eslint:
         specifier: ^10.17.0
         version: 10.17.0(jiti@2.7.0)
+      esquery:
+        specifier: ^1.7.0
+        version: 1.7.0
       picocolors:
         specifier: ^1.1.1
         version: 1.1.1
@@ -1359,6 +1365,9 @@ packages:
 
   '@types/deep-eql@4.0.2':
     resolution: {integrity: sha512-c9h9dVVMigMPc4bwTvC5dxqtqJZwQPePsWjPlpSOnojbor6pGqdk541lfA7AqFQr5pB1BRdq0juY9db81BwyFw==}
+
+  '@types/esquery@1.5.4':
+    resolution: {integrity: sha512-yYO4Q8H+KJHKW1rEeSzHxcZi90durqYgWVfnh5K6ZADVBjBv2e1NEveYX5yT2bffgN7RqzH3k9930m+i2yBoMA==}
 
   '@types/esrecurse@4.3.1':
     resolution: {integrity: sha512-xJBAbDifo5hpffDBuHl0Y8ywswbiAp/Wi7Y/GtAgSlZyIABppyurxVueOPE8LUQOxdlgi6Zqce7uoEpqNTeiUw==}
@@ -4776,6 +4785,10 @@ snapshots:
       assertion-error: 2.0.1
 
   '@types/deep-eql@4.0.2': {}
+
+  '@types/esquery@1.5.4':
+    dependencies:
+      '@types/estree': 1.0.11
 
   '@types/esrecurse@4.3.1': {}
 

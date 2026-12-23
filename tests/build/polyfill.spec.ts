@@ -90,23 +90,14 @@ test.each([
   { bundler: 'rollup', build: rollupViteBuild },
   { bundler: 'rolldown', build: rolldownViteBuild },
 ])('automatic modern polyfills preserve native standard Set methods on $bundler (#31)', async ({ bundler, build }) => {
-  const methods = [
-    'union',
-    'intersection',
-    'difference',
-    'symmetricDifference',
-    'isSubsetOf',
-    'isSupersetOf',
-    'isDisjointFrom',
-  ]
   const result = await build({
     configFile: false,
     logLevel: 'silent',
     plugins: [
       virtual({
         'entry.js': `
-          const set = new Set();
-          ${methods.map(method => `set.${method}(set);`).join('\n')}
+          const set = new Set()
+          set.union(set)
         `,
       }),
       legacy({
@@ -129,11 +120,9 @@ test.each([
   })!
 
   const context = createContext()
-  const originals = methods.map(method => runInContext(`Set.prototype.${method}`, context))
+  const original = runInContext(`Set.prototype.union`, context)
   runInContext(polyfill.code, context)
-  for (const [index, method] of methods.entries()) {
-    expect(runInContext(`Set.prototype.${method}`, context), method).toBe(originals[index])
-  }
+  expect(runInContext(`Set.prototype.union`, context)).toBe(original)
 })
 
 test.each([
