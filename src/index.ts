@@ -158,19 +158,20 @@ const prefixedHashInFileNameRE = /\W?\[hash(?::\d+)?\]/
 export const modulePreloadLinkRE
   = /<link(?![\w-])[^>]*?\srel=(['"])modulepreload\1[^>]*>/g
 
-// browsers supporting ESM + dynamic import + import.meta + async generator
+// browsers supporting dynamic import + import.meta.resolve + async generator
 const modernTargetsEsbuild = [
   'es2020',
-  'edge79',
-  'firefox67',
-  'chrome64',
-  'safari12',
+  'edge105',
+  'firefox106',
+  'chrome105',
+  'safari16.4',
+  'ios16.4',
 ]
 // same with above but by browserslist syntax
 // es2020 = chrome 80+, safari 13.1+, firefox 72+, edge 80+
 // https://github.com/evanw/esbuild/issues/121#issuecomment-646956379
 const modernTargetsSwc
-  = 'edge>=79, firefox>=67, chrome>=64, safari>=12, chromeAndroid>=64, iOS>=12'
+  = 'edge>=105, firefox>=106, chrome>=105, safari>=16.4, chromeAndroid>=105, iOS>=16.4'
 
 // Include versions with prefixed syntax such as IE 10 flexbox.
 const legacyCssFallbackTargets = [
